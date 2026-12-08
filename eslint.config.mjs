@@ -9,5 +9,5 @@ export default [
 		files: ['**/*.js'],
 		languageOptions: { sourceType: 'module' },
 	},
-	{ ignores: ['pkg/**'] },
+	{ ignores: ['pkg/**', 'build/**'] },
 ]

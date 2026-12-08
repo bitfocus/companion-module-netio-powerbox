@@ -4,7 +4,7 @@
 	"main": "index.js",
 	"scripts": {
 		"test": "node --test test/",
-		"build": "companion-module-build",
+		"build": "companion-module-build && node tools/unpack.js",
 		"lint": "eslint .",
 		"format": "prettier -w ."
 	},
