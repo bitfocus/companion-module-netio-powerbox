@@ -24,6 +24,8 @@ async function startFakeNetio(opts = {}) {
 		requests: [],
 		failNext: 0, // respond 500 to the next N requests
 		hang: false, // never answer (for timeouts)
+		getDelayMs: 0, // answer GETs late, with the state as it was when the request arrived
+		postDelayMs: 0, // switch at once, but answer POSTs late
 	}
 
 	if (opts.fixture) {
@@ -65,9 +67,16 @@ async function startFakeNetio(opts = {}) {
 		req.on('end', () => {
 			state.requests.push({ method: req.method, url: req.url, auth: req.headers.authorization, body })
 			if (state.hang) return
+			const delay = req.method === 'GET' ? state.getDelayMs : req.method === 'POST' ? state.postDelayMs : 0
 			const send = (code, obj) => {
-				res.writeHead(code, { 'Content-Type': 'application/json' })
-				res.end(JSON.stringify(obj))
+				const text = JSON.stringify(obj) // snapshot now, answer later
+				const out = () => {
+					if (res.destroyed) return
+					res.writeHead(code, { 'Content-Type': 'application/json' })
+					res.end(text)
+				}
+				if (delay > 0) setTimeout(out, delay)
+				else out()
 			}
 			const err = (code, message) => send(code, { errors: [{ code, severity: 'fatal', message }] })
 			if (state.failNext > 0) {

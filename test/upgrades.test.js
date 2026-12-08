@@ -52,8 +52,45 @@ test('v3.0.0 converts numeric para to the dropdown string and leaves others alon
 	const res = run({ config: null, actions })
 	assert.deepEqual(
 		res.updatedActions.map((a) => [a.id, a.options]),
-		[['a', { output: v(2), para: v('1') }]],
+		[
+			['a', { output: v(2), para: v('1') }],
+			['b', { output: v(3), para: v('0') }],
+		],
 	)
+})
+
+test('v3.0.0 converts the old string output ("1") to a number in actions and feedbacks', () => {
+	const res = run({
+		config: null,
+		actions: [
+			{ id: 'a', controlId: 'c', actionId: 'setOutput', options: { output: v(' 4 '), para: v('1') } },
+			{ id: 'x', controlId: 'c', actionId: 'setOutput', options: { output: v('abc'), para: v('1') } },
+			{
+				id: 'e',
+				controlId: 'c',
+				actionId: 'setOutput',
+				options: { output: { isExpression: true, value: '2' }, para: v('1') },
+			},
+		],
+		feedbacks: [{ id: 'f', controlId: 'c', feedbackId: 'outputs', options: { output: v('1'), state: v('on') } }],
+	})
+	assert.deepEqual(
+		res.updatedActions.map((a) => [a.id, a.options.output]),
+		[['a', v(4)]],
+	)
+	assert.deepEqual(
+		res.updatedFeedbacks.map((f) => [f.id, f.options.output]),
+		[['f', v(1)]],
+	)
+})
+
+test('v3.0.0 splits "ip:port" from the IP field into ip and port', () => {
+	assert.deepEqual(run({ config: { ip: '192.0.2.10:8080' } }).updatedConfig, {
+		ip: '192.0.2.10',
+		port: 8080,
+		pollInterval: 2000,
+	})
+	assert.equal(run({ config: { ip: 'fe80::1', port: 80, pollInterval: 2000 } }).updatedConfig, null)
 })
 
 test('v3.0.0 also copes with unwrapped option values', () => {

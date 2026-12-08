@@ -1,7 +1,7 @@
 // Polls a NETIO PDU over the JSON API and turns the result into Companion status, variables and feedback state.
 // Kept free of InstanceBase so it can be tested against a fake host and a fake PDU.
 import { InstanceStatus } from '@companion-module/base'
-import { ACTION, NetioClient, describeError } from './netio-client.js'
+import { ACTION, NetioClient, describeError, isTimeout, splitHostPort } from './netio-client.js'
 
 const DEFAULT_POLL_MS = 2000
 const MIN_POLL_MS = 500
@@ -33,7 +33,7 @@ class NetioController {
 	/**
 	 * @param {object} host the instance (or a fake): updateStatus, log, setVariableDefinitions, setVariableValues,
 	 *   checkFeedbacks; optional onOutputsChanged() called when the set of outputs (or metered fields) changes.
-	 * @param {object} [opts] { fetchImpl, timeoutMs }
+	 * @param {object} [opts] { fetchImpl, timeoutMs, writeTimeoutMs }
 	 */
 	constructor(host, opts = {}) {
 		this.host = host
@@ -54,6 +54,11 @@ class NetioController {
 		this.layoutKey = ''
 		this.values = {}
 		this.pollMs = DEFAULT_POLL_MS
+		/** Requests are numbered when they start; a read that started before the last write finished is stale. */
+		this.requestSeq = 0
+		this.lastWriteSeq = 0
+		/** The read in flight, shared by concurrent callers of poll(). */
+		this.inflight = null
 	}
 
 	/** (Re)configure and start polling. Only GET requests are made here. */
@@ -70,9 +75,14 @@ class NetioController {
 		this.status = null
 		this.layoutKey = ''
 		this.values = {}
+		this.inflight = null
+		this.lastWriteSeq = this.requestSeq
 		this.publishLayout()
+		this.publishValues()
+		// Buttons may still show the previous PDU's state: re-evaluate against the reset state now.
+		this.host.checkFeedbacks('outputs', 'connected')
 
-		const host = String(config.ip || '').trim()
+		const { host, port: portInHost } = splitHostPort(config.ip)
 		if (!host) {
 			this.client = null
 			this.setStatus(InstanceStatus.BadConfig, 'No IP address set')
@@ -81,10 +91,12 @@ class NetioController {
 		const { username, password } = resolveCredentials(config, secrets)
 		this.client = new NetioClient({
 			host,
-			port: Number(config.port) || 80,
+			// "ip:port" in the IP field (accepted by module 2.2.1) wins over the port field
+			port: portInHost ?? (Number(config.port) || 80),
 			username,
 			password,
 			timeoutMs: this.opts.timeoutMs ?? 3000,
+			writeTimeoutMs: this.opts.writeTimeoutMs ?? 10000,
 			fetchImpl: this.opts.fetchImpl,
 		})
 		this.pollMs = pollIntervalMs(config.pollInterval)
@@ -99,6 +111,14 @@ class NetioController {
 		this.timer = null
 	}
 
+	/** Stop for good (instance destroyed): results of requests still in flight are dropped. */
+	dispose() {
+		this.stop()
+		this.generation++
+		this.client = null
+		this.inflight = null
+	}
+
 	schedule(ms) {
 		if (!this.running) return
 		if (this.timer) clearTimeout(this.timer)
@@ -110,17 +130,45 @@ class NetioController {
 		}, ms)
 	}
 
-	/** One read of netio.json. Never throws. Returns true on success. */
-	async poll() {
+	/**
+	 * Read netio.json. Never throws. Returns true when the PDU answered.
+	 * Concurrent callers share the read in flight; with { fresh: true } a caller that needs a read started
+	 * after now (e.g. after a command) waits for it and then reads again.
+	 */
+	async poll({ fresh = false } = {}) {
 		if (!this.client) return false
-		const gen = this.generation
+		while (this.inflight) {
+			const shared = this.inflight
+			if (!fresh) return shared
+			await shared
+			// A read started by someone else after `shared` finished is recent enough to share.
+			if (this.inflight && this.inflight !== shared) return this.inflight
+			if (this.inflight === shared) this.inflight = null
+		}
+		if (!this.client) return false
+		const p = this.readOnce()
+		this.inflight = p
 		try {
-			const status = await this.client.read()
+			return await p
+		} finally {
+			if (this.inflight === p) this.inflight = null
+		}
+	}
+
+	async readOnce() {
+		const gen = this.generation
+		const seq = ++this.requestSeq
+		const client = this.client
+		try {
+			const status = await client.read()
 			if (gen !== this.generation) return false
+			// Started before a command whose answer is already applied: this state is older, drop it.
+			if (seq < this.lastWriteSeq) return this.connected
 			this.apply(status)
 			return true
 		} catch (err) {
 			if (gen !== this.generation) return false
+			if (seq < this.lastWriteSeq) return this.connected
 			this.onReadError(err)
 			return false
 		}
@@ -314,13 +362,26 @@ class NetioController {
 		try {
 			const status = await this.client.setOutputs([cmd])
 			if (gen !== this.generation) return true
+			// Any read that started before this point may predate the switch.
+			this.lastWriteSeq = ++this.requestSeq
 			this.writeError = null
 			if (status) this.apply(status)
-			else await this.poll()
+			else await this.poll({ fresh: true })
 			this.host.log('debug', `Output ${id}: ${ACTION_LABEL[action]}`)
 			return true
 		} catch (err) {
 			if (gen !== this.generation) return false
+			if (isTimeout(err)) {
+				// The PDU may well have switched and answered late: do not report a failure that invites a retry
+				// (a second toggle would switch back). Re-read so feedbacks show what actually happened.
+				this.lastWriteSeq = ++this.requestSeq
+				this.host.log(
+					'warn',
+					`Output ${id} ${ACTION_LABEL[action]}: no answer from the PDU in time, the outcome is unknown; re-reading its state`,
+				)
+				await this.poll({ fresh: true })
+				return false
+			}
 			const msg = describeError(err)
 			const hint =
 				err && err.status === 403 ? ' (give the configured user write access in the PDU JSON API settings)' : ''

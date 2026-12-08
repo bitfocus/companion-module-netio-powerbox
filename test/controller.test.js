@@ -276,3 +276,98 @@ test('reconfigure stops the old poller', async (t) => {
 	assert.ok(a.state.requests.length <= countA + 1, 'old PDU no longer polled')
 	assert.ok(b.state.requests.length >= 2)
 })
+
+test('a read that started before a command does not overwrite the state the command returned', async (t) => {
+	const { pdu, host, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	assert.equal(host.values.output_1_state, false)
+	pdu.state.getDelayMs = 300
+	const slowRead = ctrl.poll() // GET arrives now (output 1 off), answers in 300 ms
+	await new Promise((r) => setTimeout(r, 50))
+	assert.equal(await ctrl.setOutput(1, 1), true)
+	assert.equal(host.values.output_1_state, true)
+	await slowRead
+	assert.equal(host.values.output_1_state, true, 'stale GET answer was dropped')
+	assert.equal(ctrl.outputIsOn(1), true)
+})
+
+test('concurrent polls share one GET', async (t) => {
+	const { pdu, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	pdu.state.getDelayMs = 100
+	const before = pdu.state.requests.length
+	const results = await Promise.all([ctrl.poll(), ctrl.poll(), ctrl.poll()])
+	assert.deepEqual(results, [true, true, true])
+	assert.equal(pdu.state.requests.length - before, 1)
+})
+
+test('poll({ fresh: true }) waits out a read in flight and reads again', async (t) => {
+	const { pdu, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	pdu.state.getDelayMs = 100
+	const before = pdu.state.requests.length
+	const first = ctrl.poll()
+	await ctrl.poll({ fresh: true })
+	await first
+	assert.equal(pdu.state.requests.length - before, 2)
+})
+
+test('reconfigure re-checks feedbacks at once, so an unreachable new address does not show old state', async (t) => {
+	const { host, ctrl } = await setup(t)
+	await waitFor(() => ctrl.connected)
+	assert.equal(ctrl.outputIsOn(2), true)
+	const checks = host.feedbackChecks
+	ctrl.configure({ ip: '127.0.0.1', port: 1, pollInterval: 500 })
+	assert.ok(host.feedbackChecks > checks)
+	assert.equal(ctrl.outputIsOn(2), null)
+	assert.equal(ctrl.connected, false)
+	assert.equal(host.values.connected, false)
+})
+
+test('dispose drops the answer of a read still in flight', async (t) => {
+	const { pdu, host, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	pdu.state.getDelayMs = 150
+	pdu.state.outputs[0].state = 1
+	const p = ctrl.poll()
+	await new Promise((r) => setTimeout(r, 20))
+	const statuses = host.statuses.length
+	const values = { ...host.values }
+	ctrl.dispose()
+	await p
+	assert.equal(host.statuses.length, statuses)
+	assert.deepEqual(host.values, values)
+	assert.equal(await ctrl.setOutput(1, 0), false, 'no commands after dispose')
+	assert.equal(pdu.posts.length, 0)
+})
+
+test('a command answered too late is not reported as failed; the state is re-read', async (t) => {
+	const pdu = await startFakeNetio()
+	const host = fakeHost()
+	const ctrl = new NetioController(host, { timeoutMs: 300, writeTimeoutMs: 150 })
+	t.after(async () => {
+		ctrl.stop()
+		await pdu.close()
+	})
+	ctrl.configure({ ip: '127.0.0.1', port: pdu.port, pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	pdu.state.postDelayMs = 400
+	assert.equal(await ctrl.setOutput(1, 4), false)
+	assert.ok(host.logs.some(([l, m]) => l === 'warn' && /outcome is unknown/.test(m)))
+	assert.ok(!host.logs.some(([l]) => l === 'error'))
+	assert.deepEqual(host.lastStatus, [InstanceStatus.Ok, null], 'no warning that invites a retry')
+	assert.equal(host.values.output_1_state, true, 're-read shows the PDU did switch')
+})
+
+test('"ip:port" in the IP field is used (module 2.2.1 accepted it)', async (t) => {
+	const pdu = await startFakeNetio()
+	const host = fakeHost()
+	const ctrl = new NetioController(host, { timeoutMs: 300 })
+	t.after(async () => {
+		ctrl.stop()
+		await pdu.close()
+	})
+	ctrl.configure({ ip: `127.0.0.1:${pdu.port}`, port: 1, pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	assert.equal(ctrl.client.url, `http://127.0.0.1:${pdu.port}/netio.json`)
+})

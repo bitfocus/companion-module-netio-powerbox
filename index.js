@@ -26,7 +26,7 @@ export default class NetioInstance extends InstanceBase {
 	}
 
 	async destroy() {
-		this.ctrl?.stop()
+		this.ctrl?.dispose()
 	}
 
 	getConfigFields() {

@@ -3,6 +3,7 @@
 //   GET  http://<ip>/netio.json  -> status document (Agent, GlobalMeasure, Outputs[], Inputs[] ...)
 //   POST http://<ip>/netio.json  {"Outputs":[{"ID":1,"Action":1}]} -> 200 + status document
 // Credentials use HTTP Basic auth. The PDU can have separate read and write users.
+import { isIPv6 } from 'node:net'
 
 /** NETIO output action codes (JSON API "Action" tag). */
 const ACTION = Object.freeze({
@@ -36,12 +37,32 @@ class NetioError extends Error {
 	}
 }
 
+/** True for a fetch abort caused by our own timeout. */
+function isTimeout(err) {
+	return !!err && (err.name === 'TimeoutError' || err.name === 'AbortError')
+}
+
+/**
+ * Split "host:port" (as the old module accepted in its IP field) into host and port.
+ * IPv6 addresses are left alone; "[v6]:port" is split.
+ * @returns {{ host: string, port: number|undefined }}
+ */
+function splitHostPort(value) {
+	const s = String(value || '').trim()
+	const v6 = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(s)
+	if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined }
+	if (isIPv6(s)) return { host: s, port: undefined }
+	const m = /^([^:]+):(\d{1,5})$/.exec(s)
+	if (m && Number(m[2]) >= 1 && Number(m[2]) <= 65535) return { host: m[1], port: Number(m[2]) }
+	return { host: s, port: undefined }
+}
+
 /** Turn a fetch/network/HTTP failure into a short, stable message (stable so repeats can be suppressed). */
 function describeError(err) {
 	if (err instanceof NetioError) return err.message
 	const cause = err && err.cause
 	const code = (cause && cause.code) || (err && err.code)
-	if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) return 'Timed out waiting for the PDU'
+	if (isTimeout(err)) return 'Timed out waiting for the PDU'
 	if (code === 'ECONNREFUSED') return 'Connection refused (wrong IP or port?)'
 	if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'Host unreachable'
 	if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'Host name not found'
@@ -87,20 +108,30 @@ class NetioClient {
 	 * @param {number} [opts.port] HTTP port, default 80
 	 * @param {string} [opts.username] empty = no authentication
 	 * @param {string} [opts.password]
-	 * @param {number} [opts.timeoutMs]
+	 * @param {number} [opts.timeoutMs] timeout for reads (GET)
+	 * @param {number} [opts.writeTimeoutMs] timeout for commands (POST); longer, a late answer is not a failure
 	 * @param {typeof fetch} [opts.fetchImpl]
 	 */
-	constructor({ host, port = 80, username = '', password = '', timeoutMs = 3000, fetchImpl = globalThis.fetch }) {
+	constructor({
+		host,
+		port = 80,
+		username = '',
+		password = '',
+		timeoutMs = 3000,
+		writeTimeoutMs = 10000,
+		fetchImpl = globalThis.fetch,
+	}) {
 		this.host = String(host || '').trim()
 		this.port = Number(port) || 80
 		this.username = username || ''
 		this.password = password || ''
 		this.timeoutMs = timeoutMs
+		this.writeTimeoutMs = writeTimeoutMs
 		this.fetch = fetchImpl
 	}
 
 	get url() {
-		const host = this.host.includes(':') && !this.host.startsWith('[') ? `[${this.host}]` : this.host
+		const host = isIPv6(this.host) ? `[${this.host}]` : this.host
 		return `http://${host}${this.port === 80 ? '' : `:${this.port}`}/netio.json`
 	}
 
@@ -118,7 +149,7 @@ class NetioClient {
 			method,
 			headers: this.headers(body !== undefined),
 			body: body === undefined ? undefined : JSON.stringify(body),
-			signal: AbortSignal.timeout(this.timeoutMs),
+			signal: AbortSignal.timeout(method === 'GET' ? this.timeoutMs : this.writeTimeoutMs),
 		})
 		const text = await res.text()
 		if (!res.ok) {
@@ -152,4 +183,4 @@ class NetioClient {
 	}
 }
 
-export { ACTION, NetioClient, NetioError, describeError, parseStatus }
+export { ACTION, NetioClient, NetioError, describeError, isTimeout, parseStatus, splitHostPort }
