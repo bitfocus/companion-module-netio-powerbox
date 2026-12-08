@@ -12,6 +12,7 @@ function basic(user, pass) {
  * @param {{user:string,pass:string}|null} [opts.read] read credentials, null = open
  * @param {{user:string,pass:string}|null} [opts.write] write credentials, null = open
  * @param {boolean} [opts.metering] include Current/Load/Energy per output
+ * @param {object} [opts.fixture] serve this recorded netio.json instead (output State follows commands)
  */
 async function startFakeNetio(opts = {}) {
 	const n = opts.outputs ?? 4
@@ -25,7 +26,18 @@ async function startFakeNetio(opts = {}) {
 		hang: false, // never answer (for timeouts)
 	}
 
-	const doc = () => ({
+	if (opts.fixture) {
+		state.outputs = opts.fixture.Outputs.map((o) => ({ id: o.ID, name: o.Name, state: o.State }))
+	}
+	const fixtureDoc = () => ({
+		...opts.fixture,
+		Outputs: opts.fixture.Outputs.map((o) => ({
+			...o,
+			State: state.outputs.find((x) => x.id === o.ID).state,
+		})),
+	})
+	const doc = () => (opts.fixture ? fixtureDoc() : generatedDoc())
+	const generatedDoc = () => ({
 		Agent: {
 			Model: '4KF',
 			DeviceName: 'Fake-PDU',

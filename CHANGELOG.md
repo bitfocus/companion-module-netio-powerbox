@@ -15,4 +15,4 @@
 - Status: wrong login is reported as Authentication failure, a read-only user as Insufficient permissions.
 - The IP field accepts host names (no IP-only regex).
 - Uses Node's built-in `fetch`; axios removed.
-- Tests: `yarn test` (node:test against a local fake PDU, no real device needed).
+- Tests: `yarn test` (node:test against a local fake PDU, no real device needed), including a `netio.json` recorded from a real 4KF on firmware 4.0.5 / JSON API 2.5.
