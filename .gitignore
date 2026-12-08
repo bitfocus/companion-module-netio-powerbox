@@ -3,3 +3,4 @@ DEBUG-PACKAGED
 node_modules/
 pkg/
 pkg.tgz
+*.tgz

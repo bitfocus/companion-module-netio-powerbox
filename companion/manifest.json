@@ -2,7 +2,7 @@
 	"id": "netio-powerbox",
 	"name": "netio-powerbox",
 	"shortname": "PowerBOX",
-	"description": "netio-powerbox",
+	"description": "NETIO PowerBOX / PowerPDU outlets over the NETIO JSON API (HTTP)",
 	"version": "0.0.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/bitfocus/companion-module-netio-powerbox.git",
@@ -15,17 +15,12 @@
 	],
 	"legacyIds": [],
 	"runtime": {
-		"type": "node18",
+		"type": "node22",
 		"api": "nodejs-ipc",
 		"apiVersion": "0.0.0",
-		"entrypoint": "..\\index.js"
+		"entrypoint": "../index.js"
 	},
 	"manufacturer": "NETIO",
-	"products": [
-		"PowerBOX"
-	],
-	"keywords": [
-		"Power",
-		"Electric"
-	]
+	"products": ["PowerBOX", "PowerPDU"],
+	"keywords": ["Power", "Electric", "PDU"]
 }
