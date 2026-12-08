@@ -122,6 +122,9 @@ function feedbacks(ctrl) {
 			name: 'Output is on / off',
 			description: 'True while the PDU reports the output in this state. False while the PDU cannot be read.',
 			defaultStyle: { bgcolor: combineRgb(255, 255, 0), color: combineRgb(0, 0, 0) },
+			// No built-in "Inverted" checkbox: it would turn "unknown" (PDU unreachable) into true, so an
+			// inverted "is on" would show the output as off. Use the State option for "is off" instead.
+			showInvert: false,
 			options: [
 				{ type: 'number', label: 'Output', id: 'output', default: 1, min: 1, max: 64, asInteger: true },
 				{

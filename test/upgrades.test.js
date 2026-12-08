@@ -59,12 +59,13 @@ test('v3.0.0 converts numeric para to the dropdown string and leaves others alon
 	)
 })
 
-test('v3.0.0 converts the old string output ("1") to a number in actions and feedbacks', () => {
+test('v3.0.0 converts the old string output to a number, or to an expression if it held variables', () => {
 	const res = run({
 		config: null,
 		actions: [
 			{ id: 'a', controlId: 'c', actionId: 'setOutput', options: { output: v(' 4 '), para: v('1') } },
-			{ id: 'x', controlId: 'c', actionId: 'setOutput', options: { output: v('abc'), para: v('1') } },
+			{ id: 'x', controlId: 'c', actionId: 'setOutput', options: { output: v('$(internal:o)'), para: v('1') } },
+			{ id: 'n', controlId: 'c', actionId: 'setOutput', options: { output: v(5), para: v('1') } },
 			{
 				id: 'e',
 				controlId: 'c',
@@ -76,7 +77,10 @@ test('v3.0.0 converts the old string output ("1") to a number in actions and fee
 	})
 	assert.deepEqual(
 		res.updatedActions.map((a) => [a.id, a.options.output]),
-		[['a', v(4)]],
+		[
+			['a', v(4)],
+			['x', { isExpression: true, value: '$(internal:o)' }],
+		],
 	)
 	assert.deepEqual(
 		res.updatedFeedbacks.map((f) => [f.id, f.options.output]),
@@ -99,14 +103,20 @@ test('v3.0.0 also copes with unwrapped option values', () => {
 	assert.deepEqual(res.updatedActions[0].options.para, v('0'))
 })
 
-test('v3.0.0 gives existing "outputs" feedbacks state "on"', () => {
+test('v3.0.0 gives existing "outputs" feedbacks a state; an inverted one becomes "off"', () => {
 	const feedbacks = [
 		{ id: 'f1', controlId: 'c', feedbackId: 'outputs', options: { output: v(1) } },
 		{ id: 'f2', controlId: 'c', feedbackId: 'outputs', options: { output: v(2), state: v('off') } },
+		{ id: 'f3', controlId: 'c', feedbackId: 'outputs', options: { output: v(3) }, isInverted: v(true) },
+		{ id: 'f4', controlId: 'c', feedbackId: 'outputs', options: { output: v(4) }, isInverted: v(false) },
 	]
 	const res = run({ config: null, feedbacks })
 	assert.deepEqual(
-		res.updatedFeedbacks.map((f) => [f.id, f.options]),
-		[['f1', { output: v(1), state: v('on') }]],
+		res.updatedFeedbacks.map((f) => [f.id, f.options, f.isInverted]),
+		[
+			['f1', { output: v(1), state: v('on') }, undefined],
+			['f3', { output: v(3), state: v('off') }, v(false)],
+			['f4', { output: v(4), state: v('on') }, v(false)],
+		],
 	)
 })

@@ -31,10 +31,10 @@ Starting or reconfiguring the connection only **reads** the PDU (HTTP GET). Noth
 
 ## Feedbacks
 
-| Feedback               | Description                                                                                    |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| **Output is on / off** | True while the PDU reports the output in the chosen state. False while the PDU cannot be read. |
-| **PDU is reachable**   | True while polling succeeds.                                                                   |
+| Feedback               | Description                                                                                                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Output is on / off** | True while the PDU reports the output in the chosen state. False while the PDU cannot be read. There is no Inverted checkbox, so an unreachable PDU never looks "off": use State "off". |
+| **PDU is reachable**   | True while polling succeeds.                                                                                                                                                            |
 
 ## Variables
 

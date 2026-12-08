@@ -56,9 +56,10 @@ test('setOutput keeps option ids output/para and maps para to NETIO actions', as
 	assert.equal(a.options[2].isVisible, undefined)
 })
 
-test('outputs feedback: on/off, missing state means on, false when disconnected', () => {
+test('outputs feedback: on/off, missing state means on, false when disconnected, no built-in invert', () => {
 	const ctrl = fakeCtrl()
 	const fb = definitions.feedbacks(ctrl).outputs
+	assert.equal(fb.showInvert, false)
 	assert.equal(fb.callback({ options: { output: 1 } }), true)
 	assert.equal(fb.callback({ options: { output: 1, state: 'off' } }), false)
 	assert.equal(fb.callback({ options: { output: 2, state: 'off' } }), true)
