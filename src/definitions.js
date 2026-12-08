@@ -1,12 +1,18 @@
-'use strict'
-// Config fields, actions, feedbacks and presets. Ids and option ids of setOutput/outputs are kept from v2.x.
-const { Regex, combineRgb } = require('@companion-module/base')
-const { ACTION } = require('./netio-client')
-const { DEFAULT_POLL_MS, MIN_POLL_MS, MAX_POLL_MS } = require('./controller')
+// Config fields, actions, feedbacks and presets (module API 2.x). Ids and option ids of setOutput/outputs are kept from v2.x of this module.
+import { combineRgb } from '@companion-module/base'
+import { ACTION } from './netio-client.js'
+import { DEFAULT_POLL_MS, MIN_POLL_MS, MAX_POLL_MS } from './controller.js'
 
 function configFields() {
 	return [
-		{ type: 'textinput', id: 'ip', label: 'PDU IP address', width: 6, regex: Regex.IP, default: '' },
+		{
+			type: 'textinput',
+			id: 'ip',
+			label: 'PDU IP address or host name',
+			width: 6,
+			minLength: 1,
+			default: '',
+		},
 		{
 			type: 'number',
 			id: 'port',
@@ -34,14 +40,21 @@ function configFields() {
 				'Use the JSON API user from the PDU web interface (M2M API Protocols > JSON API), not the admin login. ' +
 				'To switch outputs the user needs WRITE access. Do not keep the factory default netio/netio.',
 		},
-		{ type: 'checkbox', id: 'useAuth', label: 'Use authentication', width: 4, default: false },
+		{
+			type: 'checkbox',
+			id: 'useAuth',
+			label: 'Use authentication',
+			width: 4,
+			default: false,
+			disableAutoExpression: true,
+		},
 		{
 			type: 'textinput',
 			id: 'username',
 			label: 'Username',
 			width: 4,
 			default: '',
-			isVisible: (options) => !!options.useAuth,
+			isVisibleExpression: '$(options:useAuth)',
 		},
 		{
 			type: 'secret-text',
@@ -49,7 +62,7 @@ function configFields() {
 			label: 'Password',
 			width: 4,
 			default: '',
-			isVisible: (options) => !!options.useAuth,
+			isVisibleExpression: '$(options:useAuth)',
 		},
 	]
 }
@@ -67,8 +80,16 @@ function actions(ctrl) {
 		setOutput: {
 			name: 'Set output on / off / toggle / short on-off',
 			options: [
-				{ type: 'number', label: 'Output', id: 'output', default: 1, min: 1, max: 64 },
-				{ type: 'dropdown', label: 'Action', id: 'para', choices: SET_CHOICES, default: String(ACTION.ON) },
+				{ type: 'number', label: 'Output', id: 'output', default: 1, min: 1, max: 64, asInteger: true },
+				{
+					type: 'dropdown',
+					label: 'Action',
+					id: 'para',
+					choices: SET_CHOICES,
+					default: String(ACTION.ON),
+					// the delay field's visibility depends on this, so it cannot be an expression
+					disableAutoExpression: true,
+				},
 				{
 					type: 'number',
 					label: 'Short on/off delay in ms (0 = use the delay set on the PDU)',
@@ -76,7 +97,8 @@ function actions(ctrl) {
 					default: 0,
 					min: 0,
 					max: 86400000,
-					isVisible: (options) => options.para === '2' || options.para === '3',
+					asInteger: true,
+					isVisibleExpression: `$(options:para) == '${ACTION.SHORT_OFF}' || $(options:para) == '${ACTION.SHORT_ON}'`,
 				},
 			],
 			callback: async ({ options }) => {
@@ -101,7 +123,7 @@ function feedbacks(ctrl) {
 			description: 'True while the PDU reports the output in this state. False while the PDU cannot be read.',
 			defaultStyle: { bgcolor: combineRgb(255, 255, 0), color: combineRgb(0, 0, 0) },
 			options: [
-				{ type: 'number', label: 'Output', id: 'output', default: 1, min: 1, max: 64 },
+				{ type: 'number', label: 'Output', id: 'output', default: 1, min: 1, max: 64, asInteger: true },
 				{
 					type: 'dropdown',
 					label: 'State',
@@ -129,17 +151,20 @@ function feedbacks(ctrl) {
 	}
 }
 
+/** Presets for module API 2.x: a section listing the preset ids, plus the definitions. */
 function presets(ctrl) {
-	const out = {}
+	const definitions = {}
 	for (const o of ctrl.outputs.values()) {
 		const text = `${o.id}: ${o.name}`
-		out[`toggle_${o.id}`] = {
-			type: 'button',
-			category: 'Outputs',
+		definitions[`toggle_${o.id}`] = {
+			type: 'simple',
 			name: `Toggle output ${text}`,
 			style: { text, size: 'auto', color: combineRgb(255, 255, 255), bgcolor: combineRgb(0, 0, 0) },
 			steps: [
-				{ down: [{ actionId: 'setOutput', options: { output: o.id, para: String(ACTION.TOGGLE), delay: 0 } }], up: [] },
+				{
+					down: [{ actionId: 'setOutput', options: { output: o.id, para: String(ACTION.TOGGLE), delay: 0 } }],
+					up: [],
+				},
 			],
 			feedbacks: [
 				{
@@ -150,7 +175,9 @@ function presets(ctrl) {
 			],
 		}
 	}
-	return out
+	const ids = Object.keys(definitions)
+	const sections = ids.length ? [{ id: 'outputs', name: 'Outputs', definitions: ids }] : []
+	return { sections, presets: definitions }
 }
 
-module.exports = { configFields, actions, feedbacks, presets }
+export { configFields, actions, feedbacks, presets }

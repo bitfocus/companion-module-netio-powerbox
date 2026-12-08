@@ -1,7 +1,6 @@
-'use strict'
 // A fake NETIO PDU serving netio.json on 127.0.0.1, modelled on the JSON API 2.6 document.
 // Records every request so tests can prove which methods were used.
-const http = require('node:http')
+import http from 'node:http'
 
 function basic(user, pass) {
 	return 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64')
@@ -108,4 +107,4 @@ async function startFakeNetio(opts = {}) {
 	}
 }
 
-module.exports = { startFakeNetio, basic }
+export { startFakeNetio, basic }

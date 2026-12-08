@@ -14,15 +14,17 @@
 	},
 	"license": "MIT",
 	"dependencies": {
-		"@companion-module/base": "~1.15.1"
+		"@companion-module/base": "~2.2.2"
 	},
 	"devDependencies": {
-		"@companion-module/tools": "^2.9.1",
-		"eslint": "^9",
-		"prettier": "^3"
+		"@companion-module/tools": "^3.2.1",
+		"eslint": "^9.39.3",
+		"prettier": "^3.8.1",
+		"typescript-eslint": "^8.56.1"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": "^22.20 || ^26.5"
 	},
-	"prettier": "@companion-module/tools/.prettierrc.json"
+	"prettier": "@companion-module/tools/.prettierrc.json",
+	"type": "module"
 }

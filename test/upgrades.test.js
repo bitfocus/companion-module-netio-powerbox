@@ -1,7 +1,6 @@
-'use strict'
-const { test } = require('node:test')
-const assert = require('node:assert/strict')
-const { UpgradeScripts } = require('../src/upgrades')
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { UpgradeScripts } from '../src/upgrades.js'
 
 const run = (props) =>
 	UpgradeScripts[0]({ currentConfig: props.config || {} }, { secrets: null, actions: [], feedbacks: [], ...props })
@@ -41,27 +40,36 @@ test('v3.0.0 handles config: null (only actions/feedbacks to upgrade)', () => {
 	assert.equal(res.updatedConfig, null)
 })
 
+const v = (value) => ({ isExpression: false, value })
+
 test('v3.0.0 converts numeric para to the dropdown string and leaves others alone', () => {
 	const actions = [
-		{ id: 'a', controlId: 'c', actionId: 'setOutput', options: { output: 2, para: 1 } },
-		{ id: 'b', controlId: 'c', actionId: 'setOutput', options: { output: '3', para: '0' } },
-		{ id: 'c', controlId: 'c', actionId: 'other', options: { para: 1 } },
+		{ id: 'a', controlId: 'c', actionId: 'setOutput', options: { output: v(2), para: v(1) } },
+		{ id: 'b', controlId: 'c', actionId: 'setOutput', options: { output: v('3'), para: v('0') } },
+		{ id: 'c', controlId: 'c', actionId: 'other', options: { para: v(1) } },
+		{ id: 'd', controlId: 'c', actionId: 'setOutput', options: { para: { isExpression: true, value: '1 + 0' } } },
 	]
 	const res = run({ config: null, actions })
 	assert.deepEqual(
 		res.updatedActions.map((a) => [a.id, a.options]),
-		[['a', { output: 2, para: '1' }]],
+		[['a', { output: v(2), para: v('1') }]],
 	)
+})
+
+test('v3.0.0 also copes with unwrapped option values', () => {
+	const actions = [{ id: 'a', controlId: 'c', actionId: 'setOutput', options: { output: 2, para: 0 } }]
+	const res = run({ config: null, actions })
+	assert.deepEqual(res.updatedActions[0].options.para, v('0'))
 })
 
 test('v3.0.0 gives existing "outputs" feedbacks state "on"', () => {
 	const feedbacks = [
-		{ id: 'f1', controlId: 'c', feedbackId: 'outputs', options: { output: 1 }, isInverted: false },
-		{ id: 'f2', controlId: 'c', feedbackId: 'outputs', options: { output: 2, state: 'off' }, isInverted: false },
+		{ id: 'f1', controlId: 'c', feedbackId: 'outputs', options: { output: v(1) } },
+		{ id: 'f2', controlId: 'c', feedbackId: 'outputs', options: { output: v(2), state: v('off') } },
 	]
 	const res = run({ config: null, feedbacks })
 	assert.deepEqual(
 		res.updatedFeedbacks.map((f) => [f.id, f.options]),
-		[['f1', { output: 1, state: 'on' }]],
+		[['f1', { output: v(1), state: v('on') }]],
 	)
 })

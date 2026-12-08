@@ -1,4 +1,5 @@
 {
+	"type": "connection",
 	"id": "netio-powerbox",
 	"name": "netio-powerbox",
 	"shortname": "PowerBOX",

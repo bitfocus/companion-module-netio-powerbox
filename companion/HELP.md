@@ -15,7 +15,7 @@ In the PDU's web interface open **M2M API Protocols > JSON API**:
 
 | Field                                    | Meaning                                                                  |
 | ---------------------------------------- | ------------------------------------------------------------------------ |
-| PDU IP address                           | Address of the PDU                                                       |
+| PDU IP address or host name              | Address of the PDU                                                       |
 | JSON API port                            | Port set in the JSON API settings (default 80)                           |
 | Poll interval                            | How often `netio.json` is read, in ms (default 2000, min 500, max 60000) |
 | Use authentication / Username / Password | JSON API user. The password is stored as a secret.                       |
@@ -51,5 +51,9 @@ One toggle button per output, with the "Output is on" feedback. Presets appear a
 
 - **OK**: the PDU answers.
 - **Connection failure**: timeout, refused, unreachable (logged once per distinct error, not on every poll).
-- **Bad config**: no IP, wrong username/password (401), or JSON API disabled (404).
-- **Warning**: the last switching command failed (for example 403, read-only user). Cleared by the next successful command or a config change.
+- **Authentication failure**: wrong username or password (401).
+- **Bad config**: no IP, or the JSON API is disabled on the PDU (404).
+- **Insufficient permissions**: the last switching command was refused because the user is read-only (403).
+- **Warning**: the last switching command failed for another reason.
+
+The last two are cleared by the next successful command or a config change.

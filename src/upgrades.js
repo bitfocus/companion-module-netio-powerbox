@@ -1,5 +1,14 @@
-'use strict'
 // Upgrade scripts. Append only: never remove or reorder an entry, Companion counts how many have run.
+// In module API 2.x the action/feedback options passed here are wrapped: { isExpression, value }.
+
+/** Read an option that may be wrapped ({ isExpression, value }) or, defensively, a raw value. */
+function unwrap(opt) {
+	if (opt && typeof opt === 'object' && 'isExpression' in opt) return opt
+	if (opt === undefined) return undefined
+	return { isExpression: false, value: opt }
+}
+
+const plain = (value) => ({ isExpression: false, value })
 
 /**
  * v3.0.0
@@ -34,9 +43,9 @@ function v300(_context, props) {
 
 	for (const action of props.actions) {
 		if (action.actionId !== 'setOutput') continue
-		const para = action.options.para
-		if (para !== undefined && typeof para !== 'string') {
-			action.options.para = String(para)
+		const para = unwrap(action.options.para)
+		if (para && !para.isExpression && para.value !== undefined && typeof para.value !== 'string') {
+			action.options.para = plain(String(para.value))
 			result.updatedActions.push(action)
 		}
 	}
@@ -44,7 +53,7 @@ function v300(_context, props) {
 	for (const feedback of props.feedbacks) {
 		if (feedback.feedbackId !== 'outputs') continue
 		if (feedback.options.state === undefined) {
-			feedback.options.state = 'on'
+			feedback.options.state = plain('on')
 			result.updatedFeedbacks.push(feedback)
 		}
 	}
@@ -52,4 +61,4 @@ function v300(_context, props) {
 	return result
 }
 
-module.exports = { UpgradeScripts: [v300] }
+export const UpgradeScripts = [v300]

@@ -1,4 +1,3 @@
-'use strict'
 // HTTP client for the NETIO JSON API ("M2M API", JSON over HTTP, protocol 2.x).
 // Reference: NETIO "JSON over HTTP NETIO M2M API protocols", version 2.6 (netio-products.com).
 //   GET  http://<ip>/netio.json  -> status document (Agent, GlobalMeasure, Outputs[], Inputs[] ...)
@@ -153,4 +152,4 @@ class NetioClient {
 	}
 }
 
-module.exports = { ACTION, NetioClient, NetioError, describeError, parseStatus }
+export { ACTION, NetioClient, NetioError, describeError, parseStatus }

@@ -1,8 +1,7 @@
-'use strict'
 // Polls a NETIO PDU over the JSON API and turns the result into Companion status, variables and feedback state.
 // Kept free of InstanceBase so it can be tested against a fake host and a fake PDU.
-const { InstanceStatus } = require('@companion-module/base')
-const { ACTION, NetioClient, describeError } = require('./netio-client')
+import { InstanceStatus } from '@companion-module/base'
+import { ACTION, NetioClient, describeError } from './netio-client.js'
 
 const DEFAULT_POLL_MS = 2000
 const MIN_POLL_MS = 500
@@ -50,6 +49,7 @@ class NetioController {
 		this.global = null
 		this.lastError = null
 		this.writeError = null
+		this.writeStatus = InstanceStatus.UnknownWarning
 		this.status = null
 		this.layoutKey = ''
 		this.values = {}
@@ -66,6 +66,7 @@ class NetioController {
 		this.connected = false
 		this.lastError = null
 		this.writeError = null
+		this.writeStatus = InstanceStatus.UnknownWarning
 		this.status = null
 		this.layoutKey = ''
 		this.values = {}
@@ -134,8 +135,10 @@ class NetioController {
 			this.host.log(wasConnected ? 'warn' : 'error', `Cannot read the PDU: ${msg}`)
 			this.lastError = msg
 		}
-		const configProblem = err && (err.status === 401 || err.status === 404)
-		this.setStatus(configProblem ? InstanceStatus.BadConfig : InstanceStatus.ConnectionFailure, msg)
+		let status = InstanceStatus.ConnectionFailure
+		if (err && err.status === 401) status = InstanceStatus.AuthenticationFailure
+		else if (err && err.status === 404) status = InstanceStatus.BadConfig
+		this.setStatus(status, msg)
 		this.publishValues()
 		if (wasConnected) this.host.checkFeedbacks('outputs', 'connected')
 	}
@@ -159,7 +162,7 @@ class NetioController {
 
 		this.publishLayout()
 		this.publishValues()
-		if (this.writeError) this.setStatus(InstanceStatus.UnknownWarning, this.writeError)
+		if (this.writeError) this.setStatus(this.writeStatus, this.writeError)
 		else this.setStatus(InstanceStatus.Ok)
 		if (stateChanged) this.host.checkFeedbacks('outputs', 'connected')
 	}
@@ -218,7 +221,8 @@ class NetioController {
 			if (metered.includes('load')) defs.push({ variableId: `output_${id}_load`, name: `${label}: load (W)` })
 			if (metered.includes('energy')) defs.push({ variableId: `output_${id}_energy`, name: `${label}: energy (Wh)` })
 		}
-		this.host.setVariableDefinitions(defs)
+		// module API 2.x: definitions are an object keyed by variable id
+		this.host.setVariableDefinitions(Object.fromEntries(defs.map((d) => [d.variableId, { name: d.name }])))
 		this.values = {}
 		if (this.host.onOutputsChanged) this.host.onOutputsChanged()
 	}
@@ -321,11 +325,13 @@ class NetioController {
 			const hint =
 				err && err.status === 403 ? ' (give the configured user write access in the PDU JSON API settings)' : ''
 			this.writeError = `Switching failed: ${msg}`
+			this.writeStatus =
+				err && err.status === 403 ? InstanceStatus.InsufficientPermissions : InstanceStatus.UnknownWarning
 			this.host.log('error', `Output ${id} ${ACTION_LABEL[action]} failed: ${msg}${hint}`)
-			this.setStatus(InstanceStatus.UnknownWarning, this.writeError)
+			this.setStatus(this.writeStatus, this.writeError)
 			return false
 		}
 	}
 }
 
-module.exports = { NetioController, pollIntervalMs, resolveCredentials, DEFAULT_POLL_MS, MIN_POLL_MS, MAX_POLL_MS }
+export { NetioController, pollIntervalMs, resolveCredentials, DEFAULT_POLL_MS, MIN_POLL_MS, MAX_POLL_MS }

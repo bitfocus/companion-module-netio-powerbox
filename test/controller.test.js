@@ -1,16 +1,15 @@
-'use strict'
-const { test } = require('node:test')
-const assert = require('node:assert/strict')
-const { InstanceStatus } = require('@companion-module/base')
-const { NetioController, pollIntervalMs, resolveCredentials } = require('../src/controller')
-const { startFakeNetio, basic } = require('./fake-netio')
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { InstanceStatus } from '@companion-module/base'
+import { NetioController, pollIntervalMs, resolveCredentials } from '../src/controller.js'
+import { startFakeNetio, basic } from './fake-netio.js'
 
 /** Records what the controller tells Companion. */
 function fakeHost() {
 	return {
 		statuses: [],
 		logs: [],
-		defs: [],
+		defs: {},
 		values: {},
 		feedbackChecks: 0,
 		layoutChanges: 0,
@@ -102,7 +101,8 @@ test('startup is read-only: only GET requests, status Ok, variables published', 
 	assert.equal(host.values.output_2_load, 12)
 	assert.equal(host.values.output_3_energy, 30)
 	assert.equal(host.values.voltage, 230.1)
-	const ids = host.defs.map((d) => d.variableId)
+	assert.deepEqual(host.defs.output_2_state, { name: 'Output 2 (Power output 2): on' })
+	const ids = Object.keys(host.defs)
 	assert.ok(ids.includes('output_4_state') && ids.includes('output_4_load'))
 	assert.equal(host.layoutChanges >= 1, true)
 	assert.equal(ctrl.outputIsOn(2), true)
@@ -113,7 +113,7 @@ test('startup is read-only: only GET requests, status Ok, variables published', 
 test('no metering fields -> no current/load/energy variables', async (t) => {
 	const { host, ctrl } = await setup(t, { metering: false })
 	await waitFor(() => ctrl.connected)
-	const ids = host.defs.map((d) => d.variableId)
+	const ids = Object.keys(host.defs)
 	assert.ok(ids.includes('output_1_state'))
 	assert.ok(!ids.some((id) => /_(current|load|energy)$/.test(id)))
 	assert.ok(!ids.includes('voltage'))
@@ -166,7 +166,7 @@ test('no IP -> BadConfig and no requests', () => {
 	assert.equal(ctrl.client, null)
 })
 
-test('auth: Basic credentials sent; wrong password -> BadConfig 401', async (t) => {
+test('auth: Basic credentials sent; wrong password -> AuthenticationFailure (401)', async (t) => {
 	const creds = { user: 'companion', pass: 'test-only-pass' }
 	const { pdu, host, ctrl } = await setup(
 		t,
@@ -174,7 +174,7 @@ test('auth: Basic credentials sent; wrong password -> BadConfig 401', async (t) 
 		{ useAuth: true, username: 'companion' },
 		{ password: 'wrong' },
 	)
-	await waitFor(() => host.lastStatus[0] === InstanceStatus.BadConfig)
+	await waitFor(() => host.lastStatus[0] === InstanceStatus.AuthenticationFailure)
 	assert.match(host.lastStatus[1], /Unauthorized/)
 	assert.equal(pdu.state.requests[0].auth, basic('companion', 'wrong'))
 
@@ -223,7 +223,7 @@ test('actions: output not reported by the PDU is rejected without a POST', async
 	assert.ok(host.logs.some(([l, m]) => l === 'error' && /Output 5 does not exist.*1, 2, 3, 4/.test(m)))
 })
 
-test('actions: read-only user -> 403 logged with hint, status warning, cleared after a good write', async (t) => {
+test('actions: read-only user -> 403 logged with hint, status InsufficientPermissions, cleared after a good write', async (t) => {
 	const reader = { user: 'reader', pass: 'r-test' }
 	const writer = { user: 'writer', pass: 'w-test' }
 	const { pdu, host, ctrl } = await setup(
@@ -235,11 +235,11 @@ test('actions: read-only user -> 403 logged with hint, status warning, cleared a
 	await waitFor(() => ctrl.connected)
 	assert.equal(await ctrl.setOutput(1, 1), false)
 	assert.ok(host.logs.some(([l, m]) => l === 'error' && /Forbidden/.test(m) && /write access/.test(m)))
-	assert.equal(host.lastStatus[0], InstanceStatus.UnknownWarning)
+	assert.equal(host.lastStatus[0], InstanceStatus.InsufficientPermissions)
 	assert.equal(pdu.state.outputs[0].state, 0, 'nothing switched')
 	// polling keeps the warning visible
 	await new Promise((r) => setTimeout(r, 700))
-	assert.equal(host.lastStatus[0], InstanceStatus.UnknownWarning)
+	assert.equal(host.lastStatus[0], InstanceStatus.InsufficientPermissions)
 
 	ctrl.client.username = 'writer'
 	ctrl.client.password = 'w-test'
