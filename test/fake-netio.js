@@ -26,6 +26,7 @@ async function startFakeNetio(opts = {}) {
 		hang: false, // never answer (for timeouts)
 		getDelayMs: 0, // answer GETs late, with the state as it was when the request arrived
 		postDelayMs: 0, // switch at once, but answer POSTs late
+		postDelayFor: null, // (command body) => ms, overrides postDelayMs per request
 	}
 
 	if (opts.fixture) {
@@ -67,7 +68,14 @@ async function startFakeNetio(opts = {}) {
 		req.on('end', () => {
 			state.requests.push({ method: req.method, url: req.url, auth: req.headers.authorization, body })
 			if (state.hang) return
-			const delay = req.method === 'GET' ? state.getDelayMs : req.method === 'POST' ? state.postDelayMs : 0
+			let delay = req.method === 'GET' ? state.getDelayMs : req.method === 'POST' ? state.postDelayMs : 0
+			if (req.method === 'POST' && state.postDelayFor) {
+				try {
+					delay = state.postDelayFor(JSON.parse(body))
+				} catch {
+					// malformed body: answered below with 400
+				}
+			}
 			const send = (code, obj) => {
 				const text = JSON.stringify(obj) // snapshot now, answer later
 				const out = () => {

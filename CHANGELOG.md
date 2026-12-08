@@ -13,6 +13,8 @@
 - Presets: one toggle button per output, named after the PDU's output names.
 - **Module API 2.x:** `@companion-module/base` ~2.2.2 (Companion 5.1+ / Bitfocus Buttons with 2.2 support), `@companion-module/tools` 3.x, runtime `node22`. The module is now ESM, default-exports its class and exports `UpgradeScripts`. Option fields can be expressions, except the action dropdown, which controls whether the delay field is shown.
 - Status: wrong login is reported as Authentication failure, a read-only user as Insufficient permissions.
-- The IP field accepts host names (no IP-only regex).
+- The IP field accepts host names (no IP-only regex). `address:port` keeps working as in 2.2.1 and is split into IP and port by the upgrade script; the upgrade also converts the old text outlet number (`'1'`) to a number.
+- Status reads and commands are kept in order: a read or a command answer that is older than what is shown is not applied, only one read runs at a time, and reconfiguring re-checks feedbacks at once.
+- A command with no answer within 10 s is logged as "outcome unknown" and the state is re-read, instead of being reported as a failure.
 - Uses Node's built-in `fetch`; axios removed.
 - Tests: `yarn test` (node:test against a local fake PDU, no real device needed), including a `netio.json` recorded from a real 4KF on firmware 4.0.5 / JSON API 2.5.

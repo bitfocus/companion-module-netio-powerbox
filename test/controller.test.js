@@ -371,3 +371,31 @@ test('"ip:port" in the IP field is used (module 2.2.1 accepted it)', async (t) =
 	await waitFor(() => ctrl.connected)
 	assert.equal(ctrl.client.url, `http://127.0.0.1:${pdu.port}/netio.json`)
 })
+
+test('answers to two quick commands arriving in reverse order do not leave a stale state', async (t) => {
+	const { pdu, host, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	assert.equal(host.values.output_1_state, false)
+	assert.equal(host.values.output_2_state, true)
+	// Command A (output 1) is answered late, with the state from before command B ran.
+	pdu.state.postDelayFor = (cmd) => (cmd.Outputs[0].ID === 1 ? 200 : 0)
+	const a = ctrl.setOutput(1, 4)
+	await new Promise((r) => setTimeout(r, 30))
+	assert.equal(await ctrl.setOutput(2, 4), true)
+	assert.equal(host.values.output_2_state, false)
+	assert.equal(await a, true)
+	assert.equal(host.values.output_1_state, true)
+	assert.equal(host.values.output_2_state, false, "A's older answer did not bring output 2 back on")
+	assert.equal(ctrl.outputIsOn(2), false)
+})
+
+test('after dispose, commands and polls are dropped without logging', async (t) => {
+	const { pdu, host, ctrl } = await setup(t, {}, { pollInterval: 60000 })
+	await waitFor(() => ctrl.connected)
+	ctrl.dispose()
+	const logs = host.logs.length
+	assert.equal(await ctrl.setOutput(1, 1), false)
+	assert.equal(await ctrl.poll(), false)
+	assert.equal(host.logs.length, logs)
+	assert.equal(pdu.posts.length, 0)
+})

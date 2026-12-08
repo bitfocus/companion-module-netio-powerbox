@@ -13,12 +13,12 @@ In the PDU's web interface open **M2M API Protocols > JSON API**:
 
 ## Configuration
 
-| Field                                    | Meaning                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------ |
-| PDU IP address or host name              | Address of the PDU                                                       |
-| JSON API port                            | Port set in the JSON API settings (default 80)                           |
-| Poll interval                            | How often `netio.json` is read, in ms (default 2000, min 500, max 60000) |
-| Use authentication / Username / Password | JSON API user. The password is stored as a secret.                       |
+| Field                                    | Meaning                                                                    |
+| ---------------------------------------- | -------------------------------------------------------------------------- |
+| PDU IP address or host name              | Address of the PDU. `address:port` also works and overrides the port field |
+| JSON API port                            | Port set in the JSON API settings (default 80)                             |
+| Poll interval                            | How often `netio.json` is read, in ms (default 2000, min 500, max 60000)   |
+| Use authentication / Username / Password | JSON API user. The password is stored as a secret.                         |
 
 Starting or reconfiguring the connection only **reads** the PDU (HTTP GET). Nothing is written until an action runs.
 
@@ -57,3 +57,5 @@ One toggle button per output, with the "Output is on" feedback. Presets appear a
 - **Warning**: the last switching command failed for another reason.
 
 The last two are cleared by the next successful command or a config change.
+
+A switching command that gets no answer within 10 seconds is **not** reported as failed, because the PDU may have switched and answered late (a second toggle would switch it back). The log says the outcome is unknown, and the module re-reads the PDU so the feedbacks show the real state.

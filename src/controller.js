@@ -57,8 +57,11 @@ class NetioController {
 		/** Requests are numbered when they start; a read that started before the last write finished is stale. */
 		this.requestSeq = 0
 		this.lastWriteSeq = 0
+		/** Start number of the newest command whose answer has been applied (answers can arrive out of order). */
+		this.lastAppliedWriteStart = 0
 		/** The read in flight, shared by concurrent callers of poll(). */
 		this.inflight = null
+		this.disposed = false
 	}
 
 	/** (Re)configure and start polling. Only GET requests are made here. */
@@ -76,7 +79,9 @@ class NetioController {
 		this.layoutKey = ''
 		this.values = {}
 		this.inflight = null
+		this.disposed = false
 		this.lastWriteSeq = this.requestSeq
+		this.lastAppliedWriteStart = this.requestSeq
 		this.publishLayout()
 		this.publishValues()
 		// Buttons may still show the previous PDU's state: re-evaluate against the reset state now.
@@ -117,6 +122,7 @@ class NetioController {
 		this.generation++
 		this.client = null
 		this.inflight = null
+		this.disposed = true
 	}
 
 	schedule(ms) {
@@ -136,7 +142,7 @@ class NetioController {
 	 * after now (e.g. after a command) waits for it and then reads again.
 	 */
 	async poll({ fresh = false } = {}) {
-		if (!this.client) return false
+		if (this.disposed || !this.client) return false
 		while (this.inflight) {
 			const shared = this.inflight
 			if (!fresh) return shared
@@ -326,6 +332,7 @@ class NetioController {
 	 * @returns {Promise<boolean>} true if the PDU accepted the command
 	 */
 	async setOutput(output, action, delayMs) {
+		if (this.disposed) return false
 		if (!this.client) {
 			this.host.log('error', 'Not configured: no IP address')
 			return false
@@ -359,14 +366,21 @@ class NetioController {
 			cmd.Delay = Math.round(delay)
 		}
 		const gen = this.generation
+		const start = ++this.requestSeq
 		try {
 			const status = await this.client.setOutputs([cmd])
 			if (gen !== this.generation) return true
 			// Any read that started before this point may predate the switch.
 			this.lastWriteSeq = ++this.requestSeq
 			this.writeError = null
-			if (status) this.apply(status)
-			else await this.poll({ fresh: true })
+			if (status && start > this.lastAppliedWriteStart) {
+				this.lastAppliedWriteStart = start
+				this.apply(status)
+			} else {
+				// No state in the answer, or a later command's answer arrived first: this answer may be older
+				// than what is shown, so read the current state instead of applying it.
+				await this.poll({ fresh: true })
+			}
 			this.host.log('debug', `Output ${id}: ${ACTION_LABEL[action]}`)
 			return true
 		} catch (err) {
