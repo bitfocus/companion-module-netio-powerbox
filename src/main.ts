@@ -33,6 +33,17 @@ export default class NetioInstance extends InstanceBase<ModuleSchema> {
 	#pollTimer: NodeJS.Timeout | null = null
 	#pollInFlight = false
 
+	/** Requests are numbered as they start, so answers can be put in order. */
+	#requestSeq = 0
+	/**
+	 * Number taken when the latest command answer was applied. A poll that
+	 * started before then may show the state from before the command, so its
+	 * answer is dropped.
+	 */
+	#lastWriteSeq = 0
+	/** Start number of the command whose answer is shown. Command answers can arrive out of order. */
+	#lastAppliedWriteStart = 0
+
 	/** Identifies the connection settings, to detect no-op config updates. */
 	#connectionKey = ''
 	/** Shape of the last status document, to detect when definitions must be rebuilt. */
@@ -109,9 +120,17 @@ export default class NetioInstance extends InstanceBase<ModuleSchema> {
 		const abortOn =
 			connectionSignal && signal ? AbortSignal.any([connectionSignal, signal]) : (signal ?? connectionSignal)
 
+		const start = ++this.#requestSeq
 		try {
 			const status = await client.write(accepted, abortOn)
-			this.#applyStatus(status)
+			// A poll that started before now may predate the switch.
+			this.#lastWriteSeq = ++this.#requestSeq
+			// If a later command's answer is already shown, this one may be older.
+			// The next poll shows the current state either way.
+			if (start > this.#lastAppliedWriteStart) {
+				this.#lastAppliedWriteStart = start
+				this.#applyStatus(status)
+			}
 		} catch (error) {
 			if (abortOn?.aborted) return
 			this.#reportFailure(error)
@@ -183,11 +202,12 @@ export default class NetioInstance extends InstanceBase<ModuleSchema> {
 		if (!client || !abort || this.#pollInFlight) return
 
 		this.#pollInFlight = true
+		const seq = ++this.#requestSeq
 		try {
 			const status = await client.read(abort.signal)
-			if (!abort.signal.aborted) this.#applyStatus(status)
+			if (!abort.signal.aborted && !this.#isStale(seq)) this.#applyStatus(status)
 		} catch (error) {
-			if (!abort.signal.aborted) this.#reportFailure(error)
+			if (!abort.signal.aborted && !this.#isStale(seq)) this.#reportFailure(error)
 		} finally {
 			this.#pollInFlight = false
 
@@ -196,6 +216,11 @@ export default class NetioInstance extends InstanceBase<ModuleSchema> {
 				this.#pollTimer = setTimeout(() => void this.#poll(), this.config.pollInterval)
 			}
 		}
+	}
+
+	/** True when a command answer was applied after this poll started, so the poll's answer is older. */
+	#isStale(pollSeq: number): boolean {
+		return pollSeq < this.#lastWriteSeq
 	}
 
 	#applyStatus(status: NetioStatus): void {
