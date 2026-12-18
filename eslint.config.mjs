@@ -7,7 +7,14 @@ const baseConfig = await generateEslintConfig({
 export default [
 	...baseConfig,
 	{
-		// Yarn's own release artifacts, not part of the module source
-		ignores: ['.yarn/**'],
+		// Yarn's own release artifacts, and the compiled tests
+		ignores: ['.yarn/**', 'dist-test/**'],
+	},
+	{
+		// node:test's describe() and it() return promises that the runner tracks itself
+		files: ['src/**/__tests__/**/*.ts'],
+		rules: {
+			'@typescript-eslint/no-floating-promises': 'off',
+		},
 	},
 ]
