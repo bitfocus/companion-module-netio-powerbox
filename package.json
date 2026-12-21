@@ -11,7 +11,8 @@
 		"build:main": "tsc -p tsconfig.build.json",
 		"dev": "tsc -p tsconfig.build.json --watch",
 		"lint:raw": "eslint",
-		"lint": "run lint:raw ."
+		"lint": "run lint:raw .",
+		"test": "rimraf dist-test && tsc -p tsconfig.test.json && node --test \"dist-test/__tests__/*.spec.js\""
 	},
 	"license": "MIT",
 	"repository": {
